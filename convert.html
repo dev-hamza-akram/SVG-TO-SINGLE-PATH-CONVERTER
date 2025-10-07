@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Accurate SVG Flattener</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      background: #222;
+      color: white;
+      padding: 10px;
+      text-align: center;
+    }
+    main {
+      flex: 1;
+      display: flex;
+    }
+    .panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      margin: 10px;
+    }
+    textarea {
+      flex: 1;
+      resize: none;
+      font-family: monospace;
+      font-size: 13px;
+      padding: 10px;
+    }
+    #convertBtn {
+      align-self: center;
+      margin: auto 20px;
+      height: 40px;
+      padding: 0 20px;
+      font-size: 16px;
+      background: #007bff;
+      color: white;
+      border: none;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    #convertBtn:hover {
+      background: #0056b3;
+    }
+    #outputContainer {
+      flex: 1;
+      overflow: auto;
+      background: #f9f9f9;
+      border: 1px solid #ccc;
+    }
+    svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SVG Line + Paths → Single Path Converter (Accurate)</h1>
+  </header>
+  <main>
+    <div class="panel">
+      <h3>Original SVG</h3>
+      <textarea id="inputSvg" placeholder="Paste SVG code here..."></textarea>
+    </div>
+    <button id="convertBtn">Convert ➡️</button>
+    <div class="panel">
+      <h3>Flattened Output</h3>
+      <div id="outputContainer"></div>
+    </div>
+  </main>
+
+  <script>
+    function parseTransform(str) {
+      const t = { x: 0, y: 0 };
+      if (!str) return t;
+      const m = str.match(/translate\(([^,]+),\s*([^)]+)\)/);
+      if (m) {
+        t.x = parseFloat(m[1]);
+        t.y = parseFloat(m[2]);
+      }
+      return t;
+    }
+
+    function applyTransformToPath(d, transform) {
+      // Parse path properly — match command + numbers
+      return d.replace(/([MLCQA])([^MLCQA]*)/gi, (match, cmd, params) => {
+        const nums = params
+          .trim()
+          .split(/[\s,]+/)
+          .filter(Boolean)
+          .map(parseFloat);
+        for (let i = 0; i < nums.length; i += 2) {
+          nums[i] += transform.x;
+          nums[i + 1] += transform.y;
+        }
+        return cmd + " " + nums.join(" ");
+      });
+    }
+
+    function flattenElement(el, accTransform, pathBuffer) {
+      if (el.nodeType !== 1) return;
+
+      // Compute new transform
+      const localT = parseTransform(el.getAttribute("transform"));
+      const t = {
+        x: accTransform.x + localT.x,
+        y: accTransform.y + localT.y,
+      };
+
+      if (el.tagName === "line") {
+        const x1 = parseFloat(el.getAttribute("x1")) + t.x;
+        const y1 = parseFloat(el.getAttribute("y1")) + t.y;
+        const x2 = parseFloat(el.getAttribute("x2")) + t.x;
+        const y2 = parseFloat(el.getAttribute("y2")) + t.y;
+        pathBuffer.push(`M${x1} ${y1} L${x2} ${y2}`);
+      }
+
+      if (el.tagName === "path") {
+        const d = el.getAttribute("d");
+        const transformed = applyTransformToPath(d, t);
+        pathBuffer.push(transformed);
+      }
+
+      // Recurse into children
+      Array.from(el.children).forEach(child => flattenElement(child, t, pathBuffer));
+    }
+
+    document.getElementById("convertBtn").addEventListener("click", () => {
+      const input = document.getElementById("inputSvg").value.trim();
+      if (!input) {
+        alert("Paste your SVG first.");
+        return;
+      }
+
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(input, "image/svg+xml");
+      const svg = doc.querySelector("svg");
+      if (!svg) {
+        alert("No <svg> found.");
+        return;
+      }
+
+      const pathBuffer = [];
+      flattenElement(svg, { x: 0, y: 0 }, pathBuffer);
+
+      const newSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      newSvg.setAttribute("viewBox", svg.getAttribute("viewBox") || "0 0 500 500");
+      newSvg.setAttribute("width", svg.getAttribute("width") || "500");
+      newSvg.setAttribute("height", svg.getAttribute("height") || "500");
+
+      const singlePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      singlePath.setAttribute("d", pathBuffer.join(" "));
+      singlePath.setAttribute("stroke", "black");
+      singlePath.setAttribute("fill", "none");
+
+      newSvg.appendChild(singlePath);
+
+      const output = document.getElementById("outputContainer");
+      output.innerHTML = "";
+      output.appendChild(newSvg);
+    });
+  </script>
+</body>
+</html>
